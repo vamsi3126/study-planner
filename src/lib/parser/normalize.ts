@@ -49,6 +49,10 @@ function isValidCalendarDate(year: number, month: number, day: number): boolean 
  */
 export function parseDateToIso(raw: unknown): string {
   if (raw === null || raw === undefined) return "";
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 30000 && raw < 80000) {
+    const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(raw) * 86_400_000);
+    return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+  }
   if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
     return `${raw.getUTCFullYear()}-${pad2(raw.getUTCMonth() + 1)}-${pad2(raw.getUTCDate())}`;
   }
@@ -110,6 +114,10 @@ export function parseDateToIso(raw: unknown): string {
  */
 export function parseTimeTo24h(raw: unknown): string {
   if (raw === null || raw === undefined) return "";
+  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0 && raw < 1) {
+    const totalMins = Math.round(raw * 1440) % 1440;
+    return `${pad2(Math.floor(totalMins / 60))}:${pad2(totalMins % 60)}`;
+  }
   if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
     return `${pad2(raw.getUTCHours())}:${pad2(raw.getUTCMinutes())}`;
   }
