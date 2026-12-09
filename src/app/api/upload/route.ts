@@ -37,8 +37,22 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ extraction });
   } catch (err) {
-    if (err instanceof Error && err.message.includes("file signature")) {
-      return NextResponse.json({ error: err.message }, { status: 400 });
+    if (err instanceof Error) {
+      const msg = err.message;
+      if (
+        msg.includes("file signature") ||
+        msg.includes("empty") ||
+        msg.includes("maximum upload size") ||
+        msg.includes("PasswordException") ||
+        msg.includes("InvalidPDF")
+      ) {
+        return NextResponse.json({ error: msg }, { status: 400 });
+      }
+      console.error("[Upload Parse Error]", err);
+      return NextResponse.json(
+        { error: `Failed to parse uploaded file: ${msg}` },
+        { status: 422 }
+      );
     }
     return handleApiError(err);
   }

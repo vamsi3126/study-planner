@@ -16,6 +16,10 @@ const nextConfig: NextConfig = {
     "unpdf",
     "octokit",
   ],
+  outputFileTracingIncludes: {
+    "/api/upload": ["./node_modules/unpdf/**/*"],
+    "/api/templates/sample": ["./node_modules/exceljs/**/*"],
+  },
   images: {
     unoptimized: true,
   },

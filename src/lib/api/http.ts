@@ -53,6 +53,10 @@ export function handleApiError(err: unknown): NextResponse {
     return NextResponse.json({ error: err.message, code: err.code }, { status: err.status ?? 500 });
   }
 
-  console.error("[API Error]", err instanceof Error ? err.message : "Unknown error");
-  return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  console.error("[API Error]", err);
+  const message =
+    err instanceof Error && err.message && err.message.length < 200
+      ? err.message
+      : "Internal server error";
+  return NextResponse.json({ error: message }, { status: 500 });
 }
