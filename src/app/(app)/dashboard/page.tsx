@@ -64,7 +64,7 @@ function createBlankDraft(): ParsedSessionDraft {
 
 export default function DashboardPage() {
   const queryClient = useQueryClient();
-  const { data: userData, isLoading: userLoading } = useCurrentUser();
+  const { data: userData, isLoading: userLoading, error: userError } = useCurrentUser();
   const user = userData?.user;
   // Wait for automatic guest/user session before fetching user sessions
   const { data: sessionsData, isLoading: sessionsLoading } = useSessionsData(
@@ -328,6 +328,35 @@ export default function DashboardPage() {
         <Skeleton className="h-96 w-full" />
         <Skeleton className="h-44 w-full" />
       </div>
+    );
+  }
+
+  if (userError || !user) {
+    return (
+      <Card className="border-rose-500/40 max-w-2xl mx-auto mt-8">
+        <CardHeader>
+          <CardTitle className="text-rose-600 dark:text-rose-400">
+            Workspace Storage Configuration Required
+          </CardTitle>
+          <CardDescription>
+            {userError instanceof Error
+              ? userError.message
+              : "Could not connect to the private GitHub storage repository."}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm text-muted-foreground">
+          <p>
+            Make sure your deployment environment variables (<code>GITHUB_OWNER</code>,{" "}
+            <code>GITHUB_STORAGE_REPO</code>, <code>GITHUB_TOKEN</code>,{" "}
+            <code>SESSION_SECRET</code>, <code>DATA_ENCRYPTION_KEY</code>,{" "}
+            <code>EMAIL_INDEX_SECRET</code>, and <code>SMTP_*</code>) are configured, then reload
+            this page.
+          </p>
+          <Button type="button" variant="outline" onClick={() => window.location.reload()}>
+            Retry connection
+          </Button>
+        </CardContent>
+      </Card>
     );
   }
 

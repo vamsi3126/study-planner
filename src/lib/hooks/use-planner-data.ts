@@ -26,6 +26,8 @@ async function fetchOrBootstrapUser(): Promise<{ user: UserProfile }> {
     if (bootRes.ok) {
       return bootRes.json() as Promise<{ user: UserProfile }>;
     }
+    const bootErr = await bootRes.json().catch(() => ({ error: bootRes.statusText }));
+    throw new Error(bootErr.error || "Unable to initialize workspace");
   }
   const err = await meRes.json().catch(() => ({ error: meRes.statusText }));
   throw new Error(err.error || "Unable to initialize workspace");

@@ -39,6 +39,8 @@ export async function POST(req: NextRequest) {
     const passwordHash = await hashPassword(randomPassword);
     const verificationTokenHash = hashOpaqueToken(generateSecureToken(24));
 
+    const sessionId = crypto.randomUUID();
+    const now = Date.now();
     const { profile } = await repo.createUser({
       userId,
       name: "Student",
@@ -48,21 +50,12 @@ export async function POST(req: NextRequest) {
       morningReminderTime: env.DEFAULT_DAILY_REMINDER,
       verificationTokenHash,
       verificationExpiresAt: new Date(Date.now() + 24 * 60 * 60_000).toISOString(),
+      initialSession: {
+        sessionId,
+        createdAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + SESSION_TTL_SECONDS * 1000).toISOString(),
+      },
     });
-
-    const sessionId = crypto.randomUUID();
-    const now = Date.now();
-    await repo.updateUserAuth(userId, (auth) => ({
-      ...auth,
-      activeSessions: [
-        ...auth.activeSessions,
-        {
-          sessionId,
-          createdAt: new Date(now).toISOString(),
-          expiresAt: new Date(now + SESSION_TTL_SECONDS * 1000).toISOString(),
-        },
-      ],
-    }));
 
     await setSessionCookie(userId, sessionId);
     return NextResponse.json({ user: profile, isNew: true }, { status: 201 });

@@ -24,7 +24,9 @@ export async function setSessionCookie(userId: string, sessionId: string): Promi
   cookieStore.set(SESSION_COOKIE_NAME, value, {
     httpOnly: true,
     sameSite: "lax",
-    secure: env.NODE_ENV === "production" && env.APP_URL.startsWith("https://"),
+    secure:
+      env.NODE_ENV === "production" &&
+      (env.APP_URL.startsWith("https://") || Boolean(process.env.VERCEL)),
     path: "/",
     maxAge: SESSION_TTL_SECONDS,
   });

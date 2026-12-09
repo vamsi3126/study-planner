@@ -237,6 +237,11 @@ export class StudyGoRepository {
     morningReminderTime: string;
     verificationTokenHash: string;
     verificationExpiresAt: string;
+    initialSession?: {
+      sessionId: string;
+      createdAt: string;
+      expiresAt: string;
+    };
   }): Promise<{ profile: UserProfile; auth: UserAuthRecord }> {
     assertValidUserId(input.userId);
     await this.ensureInitialized();
@@ -272,7 +277,7 @@ export class StudyGoRepository {
       dekWrapped,
       emailVerificationTokenHash: input.verificationTokenHash,
       emailVerificationExpiresAt: input.verificationExpiresAt,
-      activeSessions: [],
+      activeSessions: input.initialSession ? [input.initialSession] : [],
       failedLoginAttempts: 0,
       updatedAt: now,
     };

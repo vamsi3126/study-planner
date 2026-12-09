@@ -19,6 +19,7 @@ export function verifyCsrfOrigin(req: NextRequest): { ok: boolean; reason?: stri
   const origin = req.headers.get("origin");
   const referer = req.headers.get("referer");
   const host = req.headers.get("host");
+  const forwardedHost = req.headers.get("x-forwarded-host");
   const appUrl = getEnv().APP_URL;
 
   const allowedOrigins = new Set<string>();
@@ -27,9 +28,11 @@ export function verifyCsrfOrigin(req: NextRequest): { ok: boolean; reason?: stri
   } catch {
     // ignore malformed APP_URL
   }
-  if (host) {
-    allowedOrigins.add(`http://${host}`);
-    allowedOrigins.add(`https://${host}`);
+  for (const h of [host, forwardedHost, process.env.VERCEL_URL]) {
+    if (h) {
+      allowedOrigins.add(`http://${h}`);
+      allowedOrigins.add(`https://${h}`);
+    }
   }
 
   if (origin) {
