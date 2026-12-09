@@ -233,7 +233,10 @@ export default function DashboardPage() {
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to save study plan");
+      if (!res.ok) {
+        const detailMsg = json.details?.[0]?.message;
+        throw new Error(detailMsg ? `${json.error}: ${detailMsg}` : json.error || "Failed to save study plan");
+      }
       setDrafts([]);
       setFileName(undefined);
       await queryClient.invalidateQueries({ queryKey: ["sessions"] });
@@ -481,15 +484,21 @@ export default function DashboardPage() {
                 </div>
 
                 <div className="space-y-2">
+                  {drafts.some((d) => !d.subject.trim() || !d.startTime || !d.endTime) && (
+                    <p className="text-xs text-muted-foreground">
+                      Blank subject or timings default to &ldquo;Study Session&rdquo; and 09:00 AM–10:00 AM on save, or edit them inline.
+                    </p>
+                  )}
                   {drafts.map((row, idx) => (
                     <div
                       key={row.tempId}
-                      className="grid gap-2 sm:grid-cols-6 items-center rounded-lg border border-border bg-card p-2.5"
+                      className="grid gap-2 sm:grid-cols-12 items-center rounded-lg border border-border bg-card p-2.5"
                     >
                       <Input
                         type="text"
                         placeholder="DD-MM-YYYY"
                         aria-label={`Row ${idx + 1} date`}
+                        className="sm:col-span-2"
                         value={row.date}
                         onChange={(e) =>
                           setDrafts((prev) =>
@@ -500,7 +509,8 @@ export default function DashboardPage() {
                         }
                       />
                       <Input
-                        placeholder="Subject"
+                        placeholder="Subject (optional)"
+                        className="sm:col-span-2"
                         value={row.subject}
                         onChange={(e) =>
                           setDrafts((prev) =>
@@ -511,7 +521,7 @@ export default function DashboardPage() {
                         }
                       />
                       <Input
-                        className="sm:col-span-2"
+                        className="sm:col-span-4"
                         placeholder="Topics (comma-separated)"
                         value={row.topics.join(", ")}
                         onChange={(e) =>
@@ -530,9 +540,10 @@ export default function DashboardPage() {
                           )
                         }
                       />
-                      <div className="flex items-center gap-1">
+                      <div className="sm:col-span-3 grid grid-cols-2 gap-1.5">
                         <Input
                           type="time"
+                          aria-label={`Row ${idx + 1} start time`}
                           value={row.startTime}
                           onChange={(e) =>
                             setDrafts((prev) =>
@@ -544,6 +555,7 @@ export default function DashboardPage() {
                         />
                         <Input
                           type="time"
+                          aria-label={`Row ${idx + 1} end time`}
                           value={row.endTime}
                           onChange={(e) =>
                             setDrafts((prev) =>
@@ -558,6 +570,7 @@ export default function DashboardPage() {
                         type="button"
                         variant="ghost"
                         size="icon"
+                        className="sm:col-span-1 justify-self-end"
                         aria-label={`Delete draft ${idx + 1}`}
                         onClick={() =>
                           setDrafts((prev) => prev.filter((d) => d.tempId !== row.tempId))

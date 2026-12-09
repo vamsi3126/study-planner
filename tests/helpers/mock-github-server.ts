@@ -372,13 +372,18 @@ export class MockGitHubServer {
     if (/^\/repos\/[^/]+\/[^/]+\/git\/trees$/.test(pathname) && method === "POST") {
       const body = JSON.parse(await this.readBody(req)) as {
         base_tree?: string;
-        tree: Array<{ path: string; sha: string | null }>;
+        tree: Array<{ path: string; sha?: string | null; content?: string }>;
       };
       const base = body.base_tree ? new Map(this.trees.get(body.base_tree) ?? []) : new Map();
       for (const entry of body.tree) {
         if (entry.sha === null) {
           base.delete(entry.path);
-        } else {
+        } else if (typeof entry.content === "string") {
+          const b64 = Buffer.from(entry.content, "utf8").toString("base64");
+          const sha = this.hash(`blob:${b64}:${Math.random()}`);
+          this.blobs.set(sha, { contentBase64: b64, sha });
+          base.set(entry.path, sha);
+        } else if (entry.sha) {
           base.set(entry.path, entry.sha);
         }
       }

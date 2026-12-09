@@ -15,12 +15,28 @@ const DraftSessionSchema = z.object({
     .trim()
     .transform((v) => parseDateToIso(v))
     .refine((v) => /^\d{4}-\d{2}-\d{2}$/.test(v), "Invalid date format (expected DD-MM-YYYY)"),
-  subject: z.string().trim().min(1, "Subject is required").max(120),
+  subject: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .default("")
+    .transform((v) => v || "Study Session"),
   chapter: z.string().trim().max(150).optional().default(""),
   topics: z.array(z.string().trim().min(1)).min(1, "At least one topic is required"),
   subtopics: z.array(z.string().trim()).optional().default([]),
-  startTime: z.string().regex(/^\d{2}:\d{2}$/, "Invalid start time (HH:mm)"),
-  endTime: z.string().regex(/^\d{2}:\d{2}$/, "Invalid end time (HH:mm)"),
+  startTime: z
+    .string()
+    .trim()
+    .optional()
+    .default("")
+    .transform((v) => (/^\d{2}:\d{2}$/.test(v) ? v : "09:00")),
+  endTime: z
+    .string()
+    .trim()
+    .optional()
+    .default("")
+    .transform((v) => (/^\d{2}:\d{2}$/.test(v) ? v : "10:00")),
   notes: z.string().trim().max(1000).optional().default(""),
 });
 
@@ -28,7 +44,7 @@ const ConfirmPlanSchema = z.object({
   title: z.string().trim().min(1).max(160).default("Study Schedule"),
   sourceType: z.enum(["pdf", "xlsx", "csv", "manual"]).default("manual"),
   fileName: z.string().max(255).optional(),
-  sessions: z.array(DraftSessionSchema).min(1).max(200),
+  sessions: z.array(DraftSessionSchema).min(1).max(365),
 });
 
 export async function POST(req: NextRequest) {

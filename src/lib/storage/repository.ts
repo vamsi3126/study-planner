@@ -727,9 +727,56 @@ export class StudyGoRepository {
 
     await this.client.commitBatch(changes, "chore(scheduler): persist notification jobs");
 
-    // Update due-job index buckets with optimistic concurrency retries
-    for (const [bucket, entries] of byBucket.entries()) {
-      await this.upsertDueJobIndexBucket(bucket, entries);
+    // Batch all due-job index bucket updates into one atomic commit (retrying on concurrent writes)
+    await this.upsertDueJobIndexBucketsBatch(byBucket);
+  }
+
+  public async upsertDueJobIndexBucketsBatch(
+    byBucket: Map<string, DueJobIndexEntry[]>
+  ): Promise<void> {
+    if (byBucket.size === 0) return;
+    const maxAttempts = 5;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const entries = Array.from(byBucket.entries());
+      const existingFiles = await Promise.all(
+        entries.map(([bucket]) =>
+          this.client.getFile(StoragePaths.notificationIndex(bucket), attempt > 1)
+        )
+      );
+
+      const batchChanges: BatchFileChange[] = entries.map(([dateBucket, updates], idx) => {
+        const file = existingFiles[idx];
+        const current = file ? DueJobIndexBucketSchema.parse(JSON.parse(file.content)) : null;
+        const map = new Map<string, DueJobIndexEntry>();
+        for (const existing of current?.jobs ?? []) {
+          map.set(existing.jobId, existing);
+        }
+        for (const u of updates) {
+          map.set(u.jobId, u);
+        }
+        const nextBucket: DueJobIndexBucket = {
+          dateBucket,
+          updatedAt: new Date().toISOString(),
+          jobs: Array.from(map.values()).sort((a, b) =>
+            a.scheduledAtUtc.localeCompare(b.scheduledAtUtc)
+          ),
+        };
+        return {
+          path: StoragePaths.notificationIndex(dateBucket),
+          content: JSON.stringify(nextBucket, null, 2),
+        };
+      });
+
+      try {
+        await this.client.commitBatch(batchChanges, "chore(scheduler): batch update due-job indexes");
+        return;
+      } catch (err) {
+        if (err instanceof StorageConflictError && attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 60 * attempt + Math.floor(Math.random() * 80)));
+          continue;
+        }
+        throw err;
+      }
     }
   }
 

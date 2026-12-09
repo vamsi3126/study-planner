@@ -69,11 +69,28 @@ export function matchHeaderRole(headerCell: string): ColumnRole | null {
   const h = headerCell.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   if (!h) return null;
   if (h === "date" || h.includes("study date") || h === "day") return "date";
-  if (h === "subject" || h.includes("course") || h.includes("module")) return "subject";
+  if (
+    h === "subject" ||
+    h === "subjects" ||
+    h.includes("course") ||
+    h.includes("module") ||
+    h.includes("paper") ||
+    h.includes("category") ||
+    h.includes("section")
+  ) {
+    return "subject";
+  }
   if (h.includes("chapter") || h.includes("unit")) return "chapter";
   if (h.includes("subtopic") || h.includes("sub topic")) return "subtopics";
   if (h.includes("topic") || h.includes("syllabus") || h.includes("content")) return "topics";
-  if (h === "time" || h.includes("time slot") || h.includes("timing") || h.includes("duration")) {
+  if (
+    h === "time" ||
+    h.includes("time slot") ||
+    h.includes("timing") ||
+    h.includes("duration") ||
+    h.includes("slot") ||
+    h.includes("schedule")
+  ) {
     return "timeRange";
   }
   if (h === "start" || h.includes("start time") || h === "from") return "startTime";

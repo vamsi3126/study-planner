@@ -448,35 +448,23 @@ export class GitHubStorageClient {
       path: string;
       mode: "100644";
       type: "blob";
-      sha: string | null;
-    }> = [];
-
-    for (const change of changes) {
-      if (change.content === null) {
-        treeItems.push({
-          path: change.path,
-          mode: "100644",
-          type: "blob",
-          sha: null,
-        });
-      } else {
-        const textContent = change.content;
-        const blobRes = await this.withRetry(() =>
-          octokit.rest.git.createBlob({
-            owner: this.owner,
-            repo: this.repo,
-            content: Buffer.from(textContent, "utf8").toString("base64"),
-            encoding: "base64",
-          })
-        );
-        treeItems.push({
-          path: change.path,
-          mode: "100644",
-          type: "blob",
-          sha: blobRes.data.sha,
-        });
-      }
-    }
+      sha?: string | null;
+      content?: string;
+    }> = changes.map((change) =>
+      change.content === null
+        ? {
+            path: change.path,
+            mode: "100644",
+            type: "blob",
+            sha: null,
+          }
+        : {
+            path: change.path,
+            mode: "100644",
+            type: "blob",
+            content: change.content,
+          }
+    );
 
     const refName = `heads/${this.branch}`;
     const maxAttempts = 5;

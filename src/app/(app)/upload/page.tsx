@@ -121,10 +121,6 @@ export default function UploadPlanPage() {
         toast.error(`Row ${idx + 1}: enter a valid date (DD-MM-YYYY).`);
         return;
       }
-      if (!d.subject.trim()) {
-        toast.error(`Row ${idx + 1}: subject is required.`);
-        return;
-      }
       if (d.topics.length === 0) {
         toast.error(`Row ${idx + 1}: enter at least one topic.`);
         return;
@@ -155,7 +151,8 @@ export default function UploadPlanPage() {
       });
       const json = await res.json();
       if (!res.ok) {
-        throw new Error(json.error || "Failed to confirm study plan");
+        const detailMsg = json.details?.[0]?.message;
+        throw new Error(detailMsg ? `${json.error}: ${detailMsg}` : json.error || "Failed to confirm study plan");
       }
       await queryClient.invalidateQueries({ queryKey: ["sessions"] });
       await queryClient.invalidateQueries({ queryKey: ["notifications"] });
