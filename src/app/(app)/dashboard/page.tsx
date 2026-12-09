@@ -174,6 +174,26 @@ export default function DashboardPage() {
     onError: (err) => toast.error(err instanceof Error ? err.message : "Failed to update plan"),
   });
 
+  const deletePlanMutation = useMutation({
+    mutationFn: async (planId: string) => {
+      const res = await fetch(`/api/study-plans/${planId}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to remove study plan");
+      return json as { deleted: boolean; planId: string; deletedSessionCount: number };
+    },
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      toast.success(
+        `Study plan removed (${res.deletedSessionCount} session${res.deletedSessionCount === 1 ? "" : "s"} cleared).`
+      );
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Failed to remove study plan"),
+  });
+
   async function handleFileUpload(file: File) {
     setParsing(true);
     setUploadWarnings([]);
@@ -855,6 +875,26 @@ export default function DashboardPage() {
                         Shift uncompleted sessions to start from {dmyValue} (leave stopped days as Holidays)
                       </span>
                     </label>
+
+                    <div className="flex justify-end border-t border-border/60 pt-3">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        aria-label={`Remove ${plan.title}`}
+                        disabled={deletePlanMutation.isPending}
+                        onClick={() => deletePlanMutation.mutate(plan.planId)}
+                        className="border-rose-500/30 text-rose-600 hover:bg-rose-500/10 hover:text-rose-600 dark:text-rose-400 dark:hover:text-rose-300"
+                      >
+                        {deletePlanMutation.isPending &&
+                        deletePlanMutation.variables === plan.planId ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
+                        Remove Plan
+                      </Button>
+                    </div>
                   </CardContent>
                 </Card>
               );

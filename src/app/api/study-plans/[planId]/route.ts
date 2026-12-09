@@ -121,3 +121,43 @@ export async function PATCH(
     return handleApiError(err);
   }
 }
+
+export async function DELETE(
+  req: NextRequest,
+  context: { params: Promise<{ planId: string }> }
+) {
+  const csrfErr = assertCsrf(req);
+  if (csrfErr) return csrfErr;
+
+  try {
+    const ctx = await requireAuthenticatedContext();
+    const { planId } = await context.params;
+    const repo = getRepository();
+
+    const deleted = await repo.deleteUserStudyPlan(ctx.userId, planId);
+    if (!deleted) {
+      return NextResponse.json({ error: "Study plan not found" }, { status: 404 });
+    }
+
+    const remainingSessions = await repo.listUserSessions(ctx.userId);
+    await syncNotificationJobsForDates(
+      repo,
+      ctx.profile,
+      remainingSessions,
+      deleted.affectedDates
+    );
+
+    await repo.appendAuditLog(ctx.userId, "study_plan.deleted", {
+      planId,
+      deletedSessions: deleted.deletedSessionIds.length,
+    });
+
+    return NextResponse.json({
+      deleted: true,
+      planId,
+      deletedSessionCount: deleted.deletedSessionIds.length,
+    });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}

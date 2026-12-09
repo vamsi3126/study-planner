@@ -43,7 +43,14 @@ test.describe("StudyGo 3-Section Workspace E2E (No Sign-In Gate)", () => {
     await page.getByRole("button", { name: "Continue Plan" }).first().click();
     await expect(page.getByText("12-12-2026").first()).toBeVisible({ timeout: 15_000 });
 
-    // 5. Mobile viewport check
+    // 5. Remove study plan and confirm dashboard returns to empty Holiday state
+    await page.getByRole("button", { name: /Remove sample-study-plan/i }).first().click();
+    await expect(
+      page.getByText(/No study plans yet\. Upload a document in Section 1 to create your first plan\./i)
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Holiday", { exact: true }).first()).toBeVisible();
+
+    // 6. Mobile viewport check
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByText("Upload Study Plan & Notification Email")).toBeVisible();
   });

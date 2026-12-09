@@ -586,7 +586,8 @@ export class StudyGoRepository {
 
   /**
    * Atomically updates a user's email address and swaps the keyed email lookup index.
-   * Rejects with StorageConflictError if the new email is already claimed by another user.
+   * Reclaims abandoned unverified/empty guest indexes, succeeds idempotently if already owned
+   * by this user, and rejects with StorageConflictError if claimed by another active workspace.
    */
   public async updateUserEmail(userId: string, newEmail: string): Promise<UserProfile> {
     assertValidUserId(userId);
@@ -599,16 +600,71 @@ export class StudyGoRepository {
     if (oldHash !== newHash) {
       const now = new Date().toISOString();
       const newIndexPath = StoragePaths.emailIndex(newHash);
-      await this.client.writeFile(
-        newIndexPath,
-        JSON.stringify({ emailHash: newHash, userId, createdAt: now }, null, 2),
-        { createOnly: true, message: "chore(auth): reserve updated email index" }
-      );
+      const existingIndexFile = await this.client.getFile(newIndexPath, true);
+
+      if (!existingIndexFile) {
+        await this.client.writeFile(
+          newIndexPath,
+          JSON.stringify({ emailHash: newHash, userId, createdAt: now }, null, 2),
+          { createOnly: true, message: "chore(auth): reserve updated email index" }
+        );
+      } else {
+        const existingEntry = EmailIndexEntrySchema.parse(JSON.parse(existingIndexFile.content));
+        if (existingEntry.userId !== userId) {
+          const otherId = existingEntry.userId;
+          let canReclaim = false;
+          try {
+            const [otherProfile, otherPlans] = await Promise.all([
+              this.getUserProfile(otherId),
+              this.listUserStudyPlans(otherId),
+            ]);
+            // Safe to reclaim if the previous owner was deleted or is an abandoned guest workspace
+            // with zero study plans (either unverified or created via auto-bootstrap).
+            if (
+              !otherProfile ||
+              (otherPlans.length === 0 &&
+                (!otherProfile.emailVerified || otherProfile.name === "Student"))
+            ) {
+              canReclaim = true;
+            }
+          } catch {
+            // Orphaned or unreadable workspace index can be safely reclaimed.
+            canReclaim = true;
+          }
+
+          if (!canReclaim) {
+            throw new StorageConflictError(
+              "This email address is already linked to another active workspace."
+            );
+          }
+
+          await this.client.writeFile(
+            newIndexPath,
+            JSON.stringify({ emailHash: newHash, userId, createdAt: now }, null, 2),
+            { sha: existingIndexFile.sha, message: "chore(auth): reclaim abandoned email index" }
+          );
+        }
+      }
 
       const oldIndexPath = StoragePaths.emailIndex(oldHash);
       const oldIndexFile = await this.client.getFile(oldIndexPath, true);
       if (oldIndexFile) {
-        await this.client.deleteFile(oldIndexPath, oldIndexFile.sha, "chore(auth): remove previous email index");
+        try {
+          const oldEntry = EmailIndexEntrySchema.parse(JSON.parse(oldIndexFile.content));
+          if (oldEntry.userId === userId) {
+            await this.client.deleteFile(
+              oldIndexPath,
+              oldIndexFile.sha,
+              "chore(auth): remove previous email index"
+            );
+          }
+        } catch {
+          await this.client.deleteFile(
+            oldIndexPath,
+            oldIndexFile.sha,
+            "chore(auth): remove previous email index"
+          );
+        }
       }
 
       await this.updateUserAuth(userId, (curr) => ({
@@ -622,6 +678,38 @@ export class StudyGoRepository {
       email: normalized,
       emailVerified: oldHash === newHash ? curr.emailVerified : false,
     }));
+  }
+
+  /**
+   * Atomically deletes a study plan and all study sessions belonging to it.
+   * Returns affected dates and session IDs so callers can cancel obsolete reminders.
+   */
+  public async deleteUserStudyPlan(
+    userId: string,
+    planId: string
+  ): Promise<{ deletedSessionIds: string[]; affectedDates: string[] } | null> {
+    assertValidUserId(userId);
+    const plan = await this.getUserStudyPlan(userId, planId);
+    if (!plan) return null;
+
+    const allSessions = await this.listUserSessions(userId);
+    const planSessions = allSessions.filter((s) => s.planId === planId);
+    const deletedSessionIds = planSessions.map((s) => s.sessionId);
+    const affectedDates = Array.from(new Set(planSessions.map((s) => s.date)));
+
+    const changes: BatchFileChange[] = [
+      {
+        path: StoragePaths.userStudyPlan(userId, planId),
+        content: null,
+      },
+      ...planSessions.map((s) => ({
+        path: StoragePaths.userSession(userId, s.sessionId),
+        content: null,
+      })),
+    ];
+
+    await this.client.commitBatch(changes, "chore(planner): delete study plan and sessions");
+    return { deletedSessionIds, affectedDates };
   }
 
   public async listUserSessions(userId: string): Promise<StudySession[]> {
@@ -1063,16 +1151,56 @@ export class StudyGoRepository {
     predicate: (job: NotificationJob) => boolean
   ): Promise<number> {
     const userJobs = await this.listUserNotifications(userId);
-    const toCancel = userJobs.filter((j) => j.status === "scheduled" && predicate(j));
+    const candidates = userJobs.filter((j) => j.status === "scheduled" && predicate(j));
+    if (candidates.length === 0) return 0;
+
+    const schedulerRecords = await Promise.all(
+      candidates.map((j) => this.getSchedulerJob(j.jobId))
+    );
+
+    const dek = await this.getUserDek(userId);
+    const nowIso = new Date().toISOString();
+    const changes: BatchFileChange[] = [];
+    const byBucket = new Map<string, DueJobIndexEntry[]>();
     let cancelled = 0;
-    for (const job of toCancel) {
-      await this.updateSchedulerJob(job.jobId, (curr) =>
-        curr.status === "scheduled"
-          ? { ...curr, status: "cancelled" as NotificationStatus }
-          : curr
-      );
+
+    for (const record of schedulerRecords) {
+      if (!record || record.job.status !== "scheduled") continue;
+      const updated = NotificationJobSchema.parse({
+        ...record.job,
+        status: "cancelled" as NotificationStatus,
+        updatedAt: nowIso,
+      });
+      const schedulerPath = StoragePaths.schedulerJob(updated.jobId);
+      const userPath = StoragePaths.userNotification(userId, updated.jobId);
+
+      changes.push({
+        path: schedulerPath,
+        content: this.encryptMaster(updated, `job:${updated.jobId}`),
+      });
+      changes.push({
+        path: userPath,
+        content: this.encryptWithUserDek(updated, dek, userId, userPath),
+      });
+
+      const bucket = updated.scheduledAtUtc.slice(0, 10);
+      const list = byBucket.get(bucket) ?? [];
+      list.push({
+        jobId: updated.jobId,
+        userId: updated.userId,
+        scheduledAtUtc: updated.scheduledAtUtc,
+        status: updated.status,
+        notificationType: updated.notificationType,
+      });
+      byBucket.set(bucket, list);
       cancelled += 1;
     }
+
+    if (changes.length > 0) {
+      await this.client.commitBatch(changes, "chore(scheduler): cancel obsolete notification jobs");
+      await this.upsertDueJobIndexBucketsBatch(byBucket);
+    }
+
     return cancelled;
   }
 }

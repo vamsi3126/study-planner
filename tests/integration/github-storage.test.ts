@@ -202,4 +202,169 @@ describe("GitHub Storage Engine & Security Integration", () => {
     // Bob remains intact
     expect(await repo.findUserIdByEmail("bob@example.com")).toBe(userB);
   });
+
+  it("reclaims email index from abandoned empty guest workspaces while protecting active verified users", async () => {
+    const repo = makeRepo();
+    await repo.ensureInitialized();
+    const pwHash = await hashPassword("StrongPass123!");
+
+    const abandonedGuestId = crypto.randomUUID();
+    const newGuestId = crypto.randomUUID();
+    const activeVerifiedId = crypto.randomUUID();
+
+    await repo.createUser({
+      userId: abandonedGuestId,
+      name: "Student",
+      email: "workspace-old@pending.studygo.local",
+      passwordHash: pwHash,
+      timezone: "Asia/Kolkata",
+      morningReminderTime: "07:00",
+      verificationTokenHash: "h1",
+      verificationExpiresAt: new Date(Date.now() + 3600_000).toISOString(),
+    });
+    // Old guest claimed test@example.com with 0 plans
+    await repo.updateUserEmail(abandonedGuestId, "shared@example.com");
+
+    await repo.createUser({
+      userId: newGuestId,
+      name: "Student",
+      email: "workspace-new@pending.studygo.local",
+      passwordHash: pwHash,
+      timezone: "Asia/Kolkata",
+      morningReminderTime: "07:00",
+      verificationTokenHash: "h2",
+      verificationExpiresAt: new Date(Date.now() + 3600_000).toISOString(),
+    });
+
+    // Reclaiming abandoned email succeeds without 422 conflict
+    const reclaimed = await repo.updateUserEmail(newGuestId, "shared@example.com");
+    expect(reclaimed.email).toBe("shared@example.com");
+    expect(await repo.findUserIdByEmail("shared@example.com")).toBe(newGuestId);
+
+    // Updating to the same email again is idempotent
+    const sameAgain = await repo.updateUserEmail(newGuestId, "shared@example.com");
+    expect(sameAgain.email).toBe("shared@example.com");
+
+    // Active verified user with a study plan cannot have email reclaimed
+    await repo.createUser({
+      userId: activeVerifiedId,
+      name: "Verified Owner",
+      email: "verified-owner@example.com",
+      passwordHash: pwHash,
+      timezone: "Asia/Kolkata",
+      morningReminderTime: "07:00",
+      verificationTokenHash: "h3",
+      verificationExpiresAt: new Date(Date.now() + 3600_000).toISOString(),
+    });
+    await repo.updateUserProfile(activeVerifiedId, (curr) => ({
+      ...curr,
+      emailVerified: true,
+    }));
+    await repo.saveStudyPlanAndSessions(
+      activeVerifiedId,
+      {
+        planId: crypto.randomUUID(),
+        userId: activeVerifiedId,
+        title: "Active Verified Plan",
+        sourceType: "manual",
+        subjects: ["Math"],
+        sessionCount: 0,
+        isActive: true,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      []
+    );
+
+    await expect(repo.updateUserEmail(newGuestId, "verified-owner@example.com")).rejects.toThrow(
+      StorageConflictError
+    );
+  });
+
+  it("atomically deletes a study plan, its sessions, and batch-cancels pending notifications", async () => {
+    const repo = makeRepo();
+    await repo.ensureInitialized();
+    const pwHash = await hashPassword("StrongPass123!");
+    const userId = crypto.randomUUID();
+    const planId = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
+    const jobId = crypto.randomUUID();
+
+    await repo.createUser({
+      userId,
+      name: "Student",
+      email: "delete-plan@example.com",
+      passwordHash: pwHash,
+      timezone: "Asia/Kolkata",
+      morningReminderTime: "07:00",
+      verificationTokenHash: "h4",
+      verificationExpiresAt: new Date(Date.now() + 3600_000).toISOString(),
+    });
+
+    await repo.saveStudyPlanAndSessions(
+      userId,
+      {
+        planId,
+        userId,
+        title: "To Delete",
+        sourceType: "csv",
+        subjects: ["Physics"],
+        sessionCount: 1,
+        isActive: true,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      [
+        {
+          sessionId,
+          planId,
+          userId,
+          date: "2026-12-15",
+          subject: "Physics",
+          chapter: "",
+          topics: [{ topicId: "t1", title: "Optics", subtopics: [], completed: false }],
+          startTime: "10:00",
+          endTime: "11:00",
+          notes: "",
+          status: "upcoming",
+          scheduleRevision: 1,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+      ]
+    );
+
+    await repo.saveNotificationJobs(userId, [
+      {
+        jobId,
+        userId,
+        sessionId,
+        date: "2026-12-15",
+        notificationType: "subject_reminder",
+        scheduledAtUtc: "2026-12-15T04:30:00.000Z",
+        timezone: "Asia/Kolkata",
+        scheduleRevision: 1,
+        idempotencyKey: `session:${userId}:${sessionId}:1`,
+        status: "scheduled",
+        retryCount: 0,
+        subjectLabel: "Physics",
+        emailSubjectSnapshot: "It's time to start Physics!",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
+
+    const res = await repo.deleteUserStudyPlan(userId, planId);
+    expect(res).toEqual({
+      deletedSessionIds: [sessionId],
+      affectedDates: ["2026-12-15"],
+    });
+    expect(await repo.listUserStudyPlans(userId)).toHaveLength(0);
+    expect(await repo.listUserSessions(userId)).toHaveLength(0);
+
+    const cancelled = await repo.cancelPendingJobs(userId, (j) => j.date === "2026-12-15");
+    expect(cancelled).toBe(1);
+    const notif = await repo.listUserNotifications(userId);
+    expect(notif[0]?.status).toBe("cancelled");
+  });
 });
