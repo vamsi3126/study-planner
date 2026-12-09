@@ -659,13 +659,38 @@ export class StudyGoRepository {
     const dek = await this.getUserDek(userId);
     const path = StoragePaths.userSession(userId, session.sessionId);
     const validated = StudySessionSchema.parse(session);
-    const existing = await this.client.getFile(path);
-    await this.client.writeFile(
+    const res = await this.client.updateJsonWithRetry<StudySession>(
       path,
-      this.encryptWithUserDek(validated, dek, userId, path),
-      { sha: existing?.sha, message: "chore(planner): upsert study session" }
+      (raw) => StudySessionSchema.parse(this.decryptWithUserDek(raw, dek, userId, path)),
+      (val) => this.encryptWithUserDek(val, dek, userId, path),
+      () => validated,
+      { message: "chore(planner): upsert study session" }
     );
-    return validated;
+    return res.value;
+  }
+
+  public async updateUserSession(
+    userId: string,
+    sessionId: string,
+    mutator: (current: StudySession) => StudySession
+  ): Promise<StudySession | null> {
+    assertValidUserId(userId);
+    const dek = await this.getUserDek(userId);
+    const path = StoragePaths.userSession(userId, sessionId);
+    const initial = await this.client.getFile(path, true);
+    if (!initial) return null;
+
+    const res = await this.client.updateJsonWithRetry<StudySession>(
+      path,
+      (raw) => StudySessionSchema.parse(this.decryptWithUserDek(raw, dek, userId, path)),
+      (val) => this.encryptWithUserDek(val, dek, userId, path),
+      (current) => {
+        if (!current) throw new Error("Study session not found");
+        return StudySessionSchema.parse(mutator(current));
+      },
+      { message: "chore(planner): update study session" }
+    );
+    return res.value;
   }
 
   public async deleteUserSession(userId: string, sessionId: string): Promise<void> {
@@ -681,11 +706,13 @@ export class StudyGoRepository {
     assertValidUserId(userId);
     const dek = await this.getUserDek(userId);
     const path = StoragePaths.userProgress(userId, snapshot.date);
-    const existing = await this.client.getFile(path);
-    await this.client.writeFile(path, this.encryptWithUserDek(snapshot, dek, userId, path), {
-      sha: existing?.sha,
-      message: "chore(progress): update daily progress snapshot",
-    });
+    await this.client.updateJsonWithRetry<ProgressSnapshot>(
+      path,
+      (raw) => JSON.parse(this.decryptWithUserDek(raw, dek, userId, path)) as ProgressSnapshot,
+      (val) => this.encryptWithUserDek(val, dek, userId, path),
+      () => snapshot,
+      { message: "chore(progress): update daily progress snapshot" }
+    );
   }
 
   // ---------------------------------------------------------------------------

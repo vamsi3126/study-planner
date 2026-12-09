@@ -568,7 +568,7 @@ export class GitHubStorageClient {
     let lastErr: unknown;
 
     for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
-      const existing = await this.getFile(path, attempt > 1);
+      const existing = await this.getFile(path, true);
       const currentVal = existing ? parse(existing.content) : null;
       const nextVal = mutator(currentVal);
       const nextRaw = serialize(nextVal);

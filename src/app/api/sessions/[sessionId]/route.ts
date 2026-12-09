@@ -86,100 +86,105 @@ export async function PATCH(
     const patch = PatchSessionSchema.parse(body);
 
     const repo = getRepository();
-    const existing = await repo.getUserSession(ctx.userId, sessionId);
-    if (!existing) {
+    let prevDate = "";
+    let scheduleChanged = false;
+    let validationError: string | null = null;
+
+    const updated = await repo.updateUserSession(ctx.userId, sessionId, (existing) => {
+      prevDate = existing.date;
+      const nextDate = patch.date ?? existing.date;
+      const nextStart = patch.startTime ?? existing.startTime;
+      const nextEnd = patch.endTime ?? existing.endTime;
+
+      if (toMinutes(nextEnd) <= toMinutes(nextStart)) {
+        validationError = "End time must be after start time.";
+        return existing;
+      }
+
+      const nowIso = new Date().toISOString();
+      let nextTopics = existing.topics;
+
+      if (patch.topics) {
+        nextTopics = patch.topics.map((t) => ({
+          topicId: t.topicId || crypto.randomUUID(),
+          title: sanitizePlainText(t.title, 200),
+          subtopics: t.subtopics.map((st) => sanitizePlainText(st, 150)),
+          completed: t.completed,
+          completedAt: t.completed ? nowIso : undefined,
+        }));
+      } else if (patch.toggleTopicId) {
+        nextTopics = existing.topics.map((t) =>
+          t.topicId === patch.toggleTopicId
+            ? {
+                ...t,
+                completed: !t.completed,
+                completedAt: !t.completed ? nowIso : undefined,
+              }
+            : t
+        );
+      }
+
+      if (patch.markCompleted === true) {
+        nextTopics = nextTopics.map((t) => ({
+          ...t,
+          completed: true,
+          completedAt: t.completedAt ?? nowIso,
+        }));
+      } else if (patch.markCompleted === false) {
+        nextTopics = nextTopics.map((t) => ({
+          ...t,
+          completed: false,
+          completedAt: undefined,
+        }));
+      }
+
+      const allTopicsCompleted =
+        nextTopics.length > 0 && nextTopics.every((t) => t.completed);
+
+      const nextStatus =
+        patch.markCompleted === true || (patch.markCompleted === undefined && allTopicsCompleted)
+          ? "completed"
+          : patch.markCompleted === false || existing.status === "completed"
+          ? "upcoming"
+          : existing.status;
+
+      scheduleChanged =
+        nextDate !== existing.date ||
+        nextStart !== existing.startTime ||
+        nextEnd !== existing.endTime ||
+        (patch.subject !== undefined && patch.subject !== existing.subject) ||
+        nextStatus !== existing.status;
+
+      return {
+        ...existing,
+        date: nextDate,
+        subject: patch.subject ? sanitizePlainText(patch.subject, 120) : existing.subject,
+        chapter:
+          patch.chapter !== undefined ? sanitizePlainText(patch.chapter, 150) : existing.chapter,
+        startTime: nextStart,
+        endTime: nextEnd,
+        notes: patch.notes !== undefined ? sanitizePlainText(patch.notes, 1000) : existing.notes,
+        topics: nextTopics,
+        status: nextStatus,
+        completedAt: nextStatus === "completed" ? existing.completedAt ?? nowIso : undefined,
+        scheduleRevision: scheduleChanged
+          ? existing.scheduleRevision + 1
+          : existing.scheduleRevision,
+        updatedAt: nowIso,
+      };
+    });
+
+    if (!updated) {
       return NextResponse.json({ error: "Study session not found" }, { status: 404 });
     }
-
-    const prevDate = existing.date;
-    const nextDate = patch.date ?? existing.date;
-    const nextStart = patch.startTime ?? existing.startTime;
-    const nextEnd = patch.endTime ?? existing.endTime;
-
-    if (toMinutes(nextEnd) <= toMinutes(nextStart)) {
-      return NextResponse.json(
-        { error: "End time must be after start time." },
-        { status: 400 }
-      );
+    if (validationError) {
+      return NextResponse.json({ error: validationError }, { status: 400 });
     }
 
-    const nowIso = new Date().toISOString();
-    let nextTopics = existing.topics;
-
-    if (patch.topics) {
-      nextTopics = patch.topics.map((t) => ({
-        topicId: t.topicId || crypto.randomUUID(),
-        title: sanitizePlainText(t.title, 200),
-        subtopics: t.subtopics.map((st) => sanitizePlainText(st, 150)),
-        completed: t.completed,
-        completedAt: t.completed ? nowIso : undefined,
-      }));
-    } else if (patch.toggleTopicId) {
-      nextTopics = existing.topics.map((t) =>
-        t.topicId === patch.toggleTopicId
-          ? {
-              ...t,
-              completed: !t.completed,
-              completedAt: !t.completed ? nowIso : undefined,
-            }
-          : t
-      );
-    }
-
-    if (patch.markCompleted === true) {
-      nextTopics = nextTopics.map((t) => ({
-        ...t,
-        completed: true,
-        completedAt: t.completedAt ?? nowIso,
-      }));
-    } else if (patch.markCompleted === false) {
-      nextTopics = nextTopics.map((t) => ({
-        ...t,
-        completed: false,
-        completedAt: undefined,
-      }));
-    }
-
-    const allTopicsCompleted =
-      nextTopics.length > 0 && nextTopics.every((t) => t.completed);
-
-    const nextStatus =
-      patch.markCompleted === true || (patch.markCompleted === undefined && allTopicsCompleted)
-        ? "completed"
-        : patch.markCompleted === false || existing.status === "completed"
-        ? "upcoming"
-        : existing.status;
-
-    const scheduleChanged =
-      nextDate !== existing.date ||
-      nextStart !== existing.startTime ||
-      nextEnd !== existing.endTime ||
-      (patch.subject !== undefined && patch.subject !== existing.subject) ||
-      nextStatus !== existing.status;
-
-    const updated: StudySession = {
-      ...existing,
-      date: nextDate,
-      subject: patch.subject ? sanitizePlainText(patch.subject, 120) : existing.subject,
-      chapter:
-        patch.chapter !== undefined ? sanitizePlainText(patch.chapter, 150) : existing.chapter,
-      startTime: nextStart,
-      endTime: nextEnd,
-      notes: patch.notes !== undefined ? sanitizePlainText(patch.notes, 1000) : existing.notes,
-      topics: nextTopics,
-      status: nextStatus,
-      completedAt: nextStatus === "completed" ? existing.completedAt ?? nowIso : undefined,
-      scheduleRevision: scheduleChanged
-        ? existing.scheduleRevision + 1
-        : existing.scheduleRevision,
-      updatedAt: nowIso,
-    };
-
-    await repo.upsertUserSession(ctx.userId, updated);
     const allSessions = await repo.listUserSessions(ctx.userId);
 
     await persistDailyProgressSnapshot(ctx.userId, updated.date, allSessions);
-    if (prevDate !== updated.date) {
+    if (prevDate && prevDate !== updated.date) {
       await persistDailyProgressSnapshot(ctx.userId, prevDate, allSessions);
     }
 
