@@ -4,13 +4,18 @@ import { z } from "zod";
 import { assertCsrf, handleApiError } from "@/lib/api/http";
 import { requireAuthenticatedContext } from "@/lib/auth/session";
 import { syncNotificationJobsForDates } from "@/lib/notifications/scheduler";
-import { toMinutes } from "@/lib/parser/normalize";
+import { toMinutes, parseDateToIso } from "@/lib/parser/normalize";
 import { sanitizePlainText } from "@/lib/security/csrf";
 import { getRepository } from "@/lib/storage/repository";
 import type { ProgressSnapshot, StudySession } from "@/types/domain";
 
 const PatchSessionSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  date: z
+    .string()
+    .trim()
+    .transform((v) => parseDateToIso(v))
+    .refine((v) => /^\d{4}-\d{2}-\d{2}$/.test(v), "Invalid date (expected DD-MM-YYYY)")
+    .optional(),
   subject: z.string().trim().min(1).max(120).optional(),
   chapter: z.string().trim().max(150).optional(),
   startTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),

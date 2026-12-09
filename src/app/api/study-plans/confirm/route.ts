@@ -4,13 +4,17 @@ import { z } from "zod";
 import { assertCsrf, handleApiError } from "@/lib/api/http";
 import { requireAuthenticatedContext } from "@/lib/auth/session";
 import { syncNotificationJobsForDates } from "@/lib/notifications/scheduler";
-import { toMinutes } from "@/lib/parser/normalize";
+import { toMinutes, parseDateToIso } from "@/lib/parser/normalize";
 import { sanitizePlainText } from "@/lib/security/csrf";
 import { getRepository } from "@/lib/storage/repository";
 import type { StudyPlan, StudySession } from "@/types/domain";
 
 const DraftSessionSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format (YYYY-MM-DD)"),
+  date: z
+    .string()
+    .trim()
+    .transform((v) => parseDateToIso(v))
+    .refine((v) => /^\d{4}-\d{2}-\d{2}$/.test(v), "Invalid date format (expected DD-MM-YYYY)"),
   subject: z.string().trim().min(1, "Subject is required").max(120),
   chapter: z.string().trim().max(150).optional().default(""),
   topics: z.array(z.string().trim().min(1)).min(1, "At least one topic is required"),

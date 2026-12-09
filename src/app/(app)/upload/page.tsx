@@ -14,6 +14,7 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { toast } from "sonner";
+import { formatIsoToDdmmyyyy } from "@/lib/utils";
 import type { ExtractionResult, ParsedSessionDraft } from "@/types/domain";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -52,7 +53,7 @@ export default function UploadPlanPage() {
   const [drafts, setDrafts] = useState<ParsedSessionDraft[]>([
     {
       tempId: "initial-row",
-      date: "2026-12-10",
+      date: "10-12-2026",
       subject: "Mathematics",
       chapter: "Arithmetic",
       topics: ["Percentages", "Averages"],
@@ -86,7 +87,11 @@ export default function UploadPlanPage() {
       setPlanTitle(ext.fileName.replace(/\.[^.]+$/, ""));
       setWarnings(ext.warnings);
       setScannedPdf(ext.scannedPdfDetected);
-      setDrafts(ext.drafts.length > 0 ? ext.drafts : [createBlankDraft()]);
+      setDrafts(
+        ext.drafts.length > 0
+          ? ext.drafts.map((d) => ({ ...d, date: formatIsoToDdmmyyyy(d.date) }))
+          : [createBlankDraft()]
+      );
       toast.success(`Extracted ${ext.drafts.length} session row(s) from ${ext.fileName}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Upload failed");
@@ -112,8 +117,8 @@ export default function UploadPlanPage() {
     }
 
     for (const [idx, d] of drafts.entries()) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date)) {
-        toast.error(`Row ${idx + 1}: enter a valid date (YYYY-MM-DD).`);
+      if (!/^(\d{2}-\d{2}-\d{4}|\d{4}-\d{2}-\d{2})$/.test(d.date.trim())) {
+        toast.error(`Row ${idx + 1}: enter a valid date (DD-MM-YYYY).`);
         return;
       }
       if (!d.subject.trim()) {
@@ -327,9 +332,10 @@ export default function UploadPlanPage() {
 
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
                   <div className="space-y-1">
-                    <Label>Date</Label>
+                    <Label>Date (DD-MM-YYYY)</Label>
                     <Input
-                      type="date"
+                      type="text"
+                      placeholder="DD-MM-YYYY"
                       value={row.date}
                       onChange={(e) => updateDraft(row.tempId, { date: e.target.value })}
                     />

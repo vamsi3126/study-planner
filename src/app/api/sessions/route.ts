@@ -4,14 +4,18 @@ import { z } from "zod";
 import { assertCsrf, handleApiError } from "@/lib/api/http";
 import { requireAuthenticatedContext } from "@/lib/auth/session";
 import { syncNotificationJobsForDates } from "@/lib/notifications/scheduler";
-import { toMinutes } from "@/lib/parser/normalize";
+import { toMinutes, parseDateToIso } from "@/lib/parser/normalize";
 import { computeDashboardStatistics, resolveEffectiveStatus } from "@/lib/planner/stats";
 import { sanitizePlainText } from "@/lib/security/csrf";
 import { getRepository } from "@/lib/storage/repository";
 import type { StudyPlan, StudySession } from "@/types/domain";
 
 const CreateSessionSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  date: z
+    .string()
+    .trim()
+    .transform((v) => parseDateToIso(v))
+    .refine((v) => /^\d{4}-\d{2}-\d{2}$/.test(v), "Invalid date (expected DD-MM-YYYY)"),
   subject: z.string().trim().min(1).max(120),
   chapter: z.string().trim().max(150).optional().default(""),
   topics: z.array(z.string().trim().min(1)).min(1),

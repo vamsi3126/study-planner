@@ -2,7 +2,7 @@ import ExcelJS from "exceljs";
 
 export const SAMPLE_STUDY_ROWS = [
   {
-    Date: "10 Dec 2026",
+    Date: "10-12-2026",
     Subject: "Mathematics",
     Chapter: "Arithmetic Foundations",
     Topics: "Percentages, Averages, Number System",
@@ -11,7 +11,7 @@ export const SAMPLE_STUDY_ROWS = [
     Notes: "Solve 20 timed practice questions",
   },
   {
-    Date: "10 Dec 2026",
+    Date: "10-12-2026",
     Subject: "Physics",
     Chapter: "Acoustics & Oscillations",
     Topics: "Sound, Waves",
@@ -20,7 +20,7 @@ export const SAMPLE_STUDY_ROWS = [
     Notes: "Review Doppler effect derivations",
   },
   {
-    Date: "10 Dec 2026",
+    Date: "10-12-2026",
     Subject: "Chemistry",
     Chapter: "Quantum Chemistry",
     Topics: "Atomic Structure",

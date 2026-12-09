@@ -15,6 +15,7 @@ import {
 import { toast } from "sonner";
 import { formatTime12h } from "@/lib/email/templates";
 import { useSessionsData } from "@/lib/hooks/use-planner-data";
+import { formatIsoToDdmmyyyy } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -198,7 +199,7 @@ export default function ProgressPage() {
                     <div className="flex items-center gap-2">
                       <Badge variant="danger">Missed</Badge>
                       <span className="text-xs font-mono text-muted-foreground">
-                        {s.date} · {formatTime12h(s.startTime)}
+                        {formatIsoToDdmmyyyy(s.date)} · {formatTime12h(s.startTime)}
                       </span>
                     </div>
                     <p className="mt-1 text-sm font-semibold">{s.subject}</p>
@@ -208,7 +209,8 @@ export default function ProgressPage() {
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Input
-                      type="date"
+                      type="text"
+                      placeholder="DD-MM-YYYY"
                       className="w-40"
                       value={rescheduleDates[s.sessionId] ?? ""}
                       onChange={(e) =>

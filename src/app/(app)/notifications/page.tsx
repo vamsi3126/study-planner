@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { useNotificationsData } from "@/lib/hooks/use-planner-data";
+import { formatIsoToDdmmyyyy } from "@/lib/utils";
 import type { NotificationStatus } from "@/types/domain";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -85,7 +86,8 @@ export default function NotificationsPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <Input
-              type="date"
+              type="text"
+              placeholder="DD-MM-YYYY"
               className="w-40"
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}
@@ -144,7 +146,7 @@ export default function NotificationsPage() {
                     <tr key={job.jobId}>
                       <td className="py-3 pr-4">
                         <p className="font-medium">
-                          {job.emailSubjectSnapshot || job.subjectLabel || job.date}
+                          {job.emailSubjectSnapshot || job.subjectLabel || formatIsoToDdmmyyyy(job.date)}
                         </p>
                         {job.lastError && (
                           <p className="text-xs text-rose-600 dark:text-rose-400 mt-0.5 max-w-xs">
@@ -156,10 +158,25 @@ export default function NotificationsPage() {
                         {job.notificationType === "daily_morning" ? "Daily 7 AM" : "Subject Alert"}
                       </td>
                       <td className="py-3 pr-4 text-xs font-mono text-muted-foreground">
-                        {new Date(job.scheduledAtUtc).toLocaleString()} ({job.timezone})
+                        {new Date(job.scheduledAtUtc).toLocaleString("en-GB", {
+                          day: "2-digit",
+                          month: "2-digit",
+                          year: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}{" "}
+                        ({job.timezone})
                       </td>
                       <td className="py-3 pr-4 text-xs font-mono text-muted-foreground">
-                        {job.sentAtUtc ? new Date(job.sentAtUtc).toLocaleString() : "—"}
+                        {job.sentAtUtc
+                          ? new Date(job.sentAtUtc).toLocaleString("en-GB", {
+                              day: "2-digit",
+                              month: "2-digit",
+                              year: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })
+                          : "—"}
                       </td>
                       <td className="py-3 pr-4">
                         <Badge variant={badgeForStatus(job.status)}>

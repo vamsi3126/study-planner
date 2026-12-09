@@ -192,7 +192,11 @@ export default function DashboardPage() {
       setFileName(ext.fileName);
       setPlanTitle(ext.fileName.replace(/\.[^.]+$/, ""));
       setUploadWarnings(ext.warnings);
-      setDrafts(ext.drafts.length > 0 ? ext.drafts : [createBlankDraft()]);
+      setDrafts(
+        ext.drafts.length > 0
+          ? ext.drafts.map((d) => ({ ...d, date: formatIsoToDdmmyyyy(d.date) }))
+          : [createBlankDraft()]
+      );
       toast.success(`Extracted ${ext.drafts.length} row(s) from ${ext.fileName}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to parse file");
@@ -483,7 +487,8 @@ export default function DashboardPage() {
                       className="grid gap-2 sm:grid-cols-6 items-center rounded-lg border border-border bg-card p-2.5"
                     >
                       <Input
-                        type="date"
+                        type="text"
+                        placeholder="DD-MM-YYYY"
                         aria-label={`Row ${idx + 1} date`}
                         value={row.date}
                         onChange={(e) =>
