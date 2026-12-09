@@ -5,6 +5,11 @@ import { getRepository } from "@/lib/storage/repository";
 import { runWorkerCycle } from "@/lib/notifications/worker-engine";
 
 async function main() {
+  try {
+    process.loadEnvFile?.();
+  } catch {
+    // .env is optional when environment variables are provided by the host/container
+  }
   const env = getEnv();
   validateProductionSecrets(env);
 
