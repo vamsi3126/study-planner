@@ -1,9 +1,6 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
   turbopack: {
     rules: {
       "*.css": {
@@ -11,6 +8,16 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  serverExternalPackages: [
+    "@node-rs/argon2",
+    "nodemailer",
+    "exceljs",
+    "unpdf",
+    "octokit",
+  ],
+  images: {
+    unoptimized: true,
   },
 };
 

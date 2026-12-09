@@ -1,36 +1,67 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# StudyGo — Intelligent Study Planner & Automated Email Reminder Platform
 
-## Getting Started
+StudyGo is a full-stack study planning platform built with Next.js App Router, TypeScript, Tailwind CSS, FullCalendar, Recharts, Nodemailer/Resend, and an encrypted private GitHub repository storage engine.
 
-First, run the development server:
+## Repository Architecture
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+This platform uses a mandatory two-repository separation:
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+1. **`study-planner` (Public)** — This repository. Contains the full frontend, Next.js API routes, authentication, encryption layer, file parsers, notification worker, automated tests, Dockerfiles, and CI/CD workflows. Never stores real user information or credentials.
+2. **`study-planner-storage` (Private)** — Dedicated private GitHub repository used as the live JSON database. All sensitive records are encrypted with AES-256-GCM before committing, email lookup indexes use keyed HMAC-SHA256 hashes, and concurrent writes are protected with SHA optimistic concurrency and non-forced Git reference updates.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Features
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- **Public Landing Page**: Product overview, interactive workspace preview, email reminder templates, FAQ, and auth entry points.
+- **Authentication & Security**: Argon2id password hashing, HttpOnly HMAC-signed sessions backed by revocable server session records, email verification, password reset, CSRF origin checks, rate limiting, account lockout, and account enumeration protection.
+- **Study Plan Upload (PDF, XLSX, CSV)**: Drag-and-drop parser with editable extraction preview, duplicate/overlap/missing-data detection, scanned PDF detection, and downloadable sample templates.
+- **Interactive Calendar**: FullCalendar Month, Week, and Day views, subject filters, drag-and-drop rescheduling, and date-click syllabus popups with topic checkboxes and edit/delete controls.
+- **Automated Email Reminders & Persistent Worker**: Continuously running background worker (`src/worker/index.ts`) that delivers daily morning digests (default 7:00 AM `Asia/Kolkata`) and exact start-time subject reminders even when browsers/devices are closed.
+- **Progress Tracking & Notification History**: Dynamic statistics, weekly charts, subject breakdown, streak tracking, missed-session rescheduling, and delivery status auditing with safe manual retries for confirmed failed jobs.
 
-## Learn More
+## Quick Start (Local Development)
 
-To learn more about Next.js, take a look at the following resources:
+1. **Install dependencies**:
+   ```bash
+   npm install --legacy-peer-deps
+   ```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+2. **Configure environment variables**:
+   ```bash
+   cp .env.example .env
+   ```
+   Fill in strong 32+ byte random secrets for `SESSION_SECRET`, `DATA_ENCRYPTION_KEY`, and `EMAIL_INDEX_SECRET`, plus your private `GITHUB_OWNER`, `GITHUB_STORAGE_REPO`, `GITHUB_TOKEN` (or GitHub App credentials), and SMTP/Resend settings.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+3. **Initialize the private storage repository**:
+   ```bash
+   npm run init:storage
+   ```
 
-## Deploy on Vercel
+4. **Run the Next.js server and persistent notification worker**:
+   ```bash
+   npm run dev:all
+   ```
+   - Web app: `http://localhost:3000`
+   - Worker health endpoint: `http://localhost:3001/health`
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Testing
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **Unit & integration tests** (uses an in-process HTTP GitHub REST API simulator and a real local TCP `smtp-server`):
+  ```bash
+  npm test
+  ```
+- **Typecheck & lint**:
+  ```bash
+  npm run typecheck
+  npm run lint
+  ```
+- **End-to-end tests** (Playwright):
+  ```bash
+  npx playwright install chromium
+  npm run test:e2e
+  ```
+
+## Documentation
+
+- [Architecture & Storage Engine](docs/ARCHITECTURE.md)
+- [Deployment, GitHub App & Email Setup](docs/DEPLOYMENT.md)
+- [Privacy, Encryption & Data Retention](docs/PRIVACY_AND_RETENTION.md)
