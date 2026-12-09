@@ -444,34 +444,6 @@ export class GitHubStorageClient {
     await this.verifyPrivateRepository();
     const octokit = await this.getOctokit();
 
-    const refName = `heads/${this.branch}`;
-    let baseCommitSha: string;
-    try {
-      const refRes = await this.withRetry(() =>
-        octokit.rest.git.getRef({
-          owner: this.owner,
-          repo: this.repo,
-          ref: refName,
-        })
-      );
-      this.updateRateLimits(refRes.headers);
-      baseCommitSha = refRes.data.object.sha;
-    } catch (err) {
-      if (isRequestError(err) && err.status === 404) {
-        throw new StorageNotFoundError(`refs/${refName}`);
-      }
-      throw err;
-    }
-
-    const commitRes = await this.withRetry(() =>
-      octokit.rest.git.getCommit({
-        owner: this.owner,
-        repo: this.repo,
-        commit_sha: baseCommitSha,
-      })
-    );
-    const baseTreeSha = commitRes.data.tree.sha;
-
     const treeItems: Array<{
       path: string;
       mode: "100644";
@@ -506,51 +478,89 @@ export class GitHubStorageClient {
       }
     }
 
-    const treeRes = await this.withRetry(() =>
-      octokit.rest.git.createTree({
-        owner: this.owner,
-        repo: this.repo,
-        base_tree: baseTreeSha,
-        tree: treeItems,
-      })
-    );
+    const refName = `heads/${this.branch}`;
+    const maxAttempts = 5;
 
-    const newCommitRes = await this.withRetry(() =>
-      octokit.rest.git.createCommit({
-        owner: this.owner,
-        repo: this.repo,
-        message,
-        tree: treeRes.data.sha,
-        parents: [baseCommitSha],
-      })
-    );
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      let baseCommitSha: string;
+      try {
+        const refRes = await this.withRetry(() =>
+          octokit.rest.git.getRef({
+            owner: this.owner,
+            repo: this.repo,
+            ref: refName,
+          })
+        );
+        this.updateRateLimits(refRes.headers);
+        baseCommitSha = refRes.data.object.sha;
+      } catch (err) {
+        if (isRequestError(err) && err.status === 404) {
+          throw new StorageNotFoundError(`refs/${refName}`);
+        }
+        throw err;
+      }
 
-    try {
-      const updateRes = await this.withRetry(() =>
-        octokit.rest.git.updateRef({
+      const commitRes = await this.withRetry(() =>
+        octokit.rest.git.getCommit({
           owner: this.owner,
           repo: this.repo,
-          ref: refName,
-          sha: newCommitRes.data.sha,
-          force: false,
+          commit_sha: baseCommitSha,
         })
       );
-      this.updateRateLimits(updateRes.headers);
-    } catch (err) {
-      if (isRequestError(err) && (err.status === 409 || err.status === 422)) {
-        throw new StorageConflictError(
-          "Atomic batch commit failed fast-forward check due to concurrent branch update."
+      const baseTreeSha = commitRes.data.tree.sha;
+
+      const treeRes = await this.withRetry(() =>
+        octokit.rest.git.createTree({
+          owner: this.owner,
+          repo: this.repo,
+          base_tree: baseTreeSha,
+          tree: treeItems,
+        })
+      );
+
+      const newCommitRes = await this.withRetry(() =>
+        octokit.rest.git.createCommit({
+          owner: this.owner,
+          repo: this.repo,
+          message,
+          tree: treeRes.data.sha,
+          parents: [baseCommitSha],
+        })
+      );
+
+      try {
+        const updateRes = await this.withRetry(() =>
+          octokit.rest.git.updateRef({
+            owner: this.owner,
+            repo: this.repo,
+            ref: refName,
+            sha: newCommitRes.data.sha,
+            force: false,
+          })
         );
+        this.updateRateLimits(updateRes.headers);
+
+        for (const change of changes) {
+          this.fileCache.delete(change.path);
+        }
+        return { commitSha: newCommitRes.data.sha };
+      } catch (err) {
+        if (isRequestError(err) && (err.status === 409 || err.status === 422)) {
+          if (attempt < maxAttempts) {
+            await sleep(50 * attempt + Math.floor(Math.random() * 80));
+            continue;
+          }
+          throw new StorageConflictError(
+            "Atomic batch commit failed fast-forward check due to concurrent branch update."
+          );
+        }
+        throw err;
       }
-      throw err;
     }
 
-    // Invalidate or refresh cache entries for modified paths
-    for (const change of changes) {
-      this.fileCache.delete(change.path);
-    }
-
-    return { commitSha: newCommitRes.data.sha };
+    throw new StorageConflictError(
+      "Atomic batch commit failed fast-forward check due to concurrent branch update."
+    );
   }
 
   /**
